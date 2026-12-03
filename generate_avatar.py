@@ -9,6 +9,8 @@ from pathlib import Path
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
+MAX_CHARACTERS = 8
+
 
 def find_font() -> Path:
     system = platform.system()
@@ -66,9 +68,26 @@ def generate_avatar(
     font: str | Path | None = None,
 ) -> Path:
     """保存 PNG 头像并返回绝对路径。"""
-    characters = "".join(text.split())[:6]
-    if not characters:
+    input_lines = text.replace(r"\n", "\n").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    rows = []
+    remaining = MAX_CHARACTERS
+    for line in input_lines:
+        row = "".join(line.split())[:remaining]
+        if row:
+            rows.append(row)
+            remaining -= len(row)
+        if remaining == 0:
+            break
+    if not rows:
         raise ValueError("头像文字不能为空或全为空白。")
+    if len(input_lines) > 1:
+        font_percent = min(60, 85 // max(map(len, rows)))
+    else:
+        characters = rows[0]
+        length = len(characters)
+        split_at = 2 if length == 4 else max(3, (length + 1) // 2)
+        rows = [characters[:split_at], characters[split_at:]]
+        font_percent = (60, 39, 28, 37, 28, 28, 21, 21)[length - 1]
     if type(size) is not int or size <= 0:
         raise ValueError("图片尺寸必须是正整数。")
 
@@ -85,14 +104,12 @@ def generate_avatar(
         raise ValueError(f"字体文件不存在：{font_path}")
 
     face_index = font_face_index(font_path)
-    length = len(characters)
-    split_at = 2 if length == 4 else 3
-    lines = "\n".join(filter(None, (characters[:split_at], characters[split_at:])))
+    lines = "\n".join(filter(None, rows))
     image = Image.new("RGB", (size, size), background)
     draw = ImageDraw.Draw(image)
     limit = size * 85 // 100
     # 按字数选择起始字号，再用文字边界约束宽高。
-    font_size = max(1, size * (60, 39, 28, 37, 28, 28)[length - 1] // 100)
+    font_size = max(1, size * font_percent // 100)
     while font_size > 0:
         try:
             face = ImageFont.truetype(str(font_path), font_size, index=face_index)
@@ -118,7 +135,7 @@ def generate_avatar(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="生成纯色文字头像（PNG）。")
-    parser.add_argument("text", help="头像文字，过滤空白后最多保留 6 个字符")
+    parser.add_argument("text", help=rf"头像文字，最多保留 {MAX_CHARACTERS} 个字符，可用 \n 手动换行")
     parser.add_argument("-o", "--output", default="avatar.png", help="输出文件路径（默认 avatar.png）")
     parser.add_argument("-s", "--size", type=int, default=512, help="正方形图片边长（默认 512）")
     parser.add_argument("-b", "--bg", default="#20C770", help="背景颜色（默认 #20C770）")
